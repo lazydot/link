@@ -67,6 +67,20 @@ SEMANTIC_SURFACE_ENV = "LINK_SEMANTIC_SURFACE"
 DEFAULT_FASTEMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
+def fastembed_cache_dir() -> str:
+    """Where fastembed keeps its models: FASTEMBED_CACHE_PATH, else a durable per-user folder.
+
+    fastembed's own default is the system temp directory, which is emptied on reboot (and by tmp cleaners). The model
+    is fetched once by `lnk semantic --setup` and recall loads it offline-only, so after that a quality-tier install
+    silently degraded to lexical-only recall.
+    """
+    explicit = os.environ.get("FASTEMBED_CACHE_PATH", "").strip()
+    if explicit:
+        return explicit
+    base = os.environ.get("XDG_CACHE_HOME", "").strip() or str(Path.home() / ".cache")
+    return str(Path(base) / "link" / "fastembed")
+
+
 def _provider_override() -> str:
     return os.environ.get(SEMANTIC_PROVIDER_ENV, "").strip().lower()
 
@@ -205,7 +219,7 @@ def _load_model(allow_download: bool = False):
         if provider == "fastembed":
             from fastembed import TextEmbedding
 
-            model = _quiet_load(lambda: TextEmbedding(model_name), allow_download)
+            model = _quiet_load(lambda: TextEmbedding(model_name, cache_dir=fastembed_cache_dir()), allow_download)
         else:
             from model2vec import StaticModel
 
@@ -283,7 +297,7 @@ def load_reranker(allow_download: bool = False) -> Reranker | None:
             from fastembed.rerank.cross_encoder import TextCrossEncoder
 
             _set_offline_guard(allow_download)
-            model = _quiet_load(lambda: TextCrossEncoder(model_name), allow_download)
+            model = _quiet_load(lambda: TextCrossEncoder(model_name, cache_dir=fastembed_cache_dir()), allow_download)
             _MODEL_CACHE[cache_key] = model
         except Exception:
             if not allow_download:
