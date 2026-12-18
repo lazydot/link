@@ -21,6 +21,17 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
   stopwords that recall and duplicate detection ignore. A new language is a
   dict of patterns in `lang.py` plus a test file like
   `tests/test_language_packs_core.py`.
+- **A workspace remembers its embedding model.** The model was chosen only
+  by `LINK_SEMANTIC_MODEL` / `LINK_SEMANTIC_PROVIDER`, so the CLI, session
+  hooks, the MCP server and any plugin each needed the variables exported,
+  and a process without them switched the index to the default model and
+  re-embedded it. `lnk semantic --setup --model <name>` (with optional
+  `--provider fastembed|model2vec` and `--no-rerank`) now stores the choice
+  in `.link-semantic.json` next to the workspace, after the model has
+  loaded, and every command, hook and server that opens the workspace uses
+  it. Environment variables still win, and `lnk semantic --json` shows
+  `model_source` (`workspace`, `env` or `default`). Useful for non-English
+  memories, e.g. `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`.
 
 ### Fixed
 

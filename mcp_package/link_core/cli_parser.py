@@ -516,6 +516,19 @@ def build_cli_parser(
     semantic_cmd.add_argument("--rebuild", action="store_true", help="rebuild the semantic index offline")
     semantic_cmd.add_argument("--json", action="store_true", help="print machine-readable semantic status")
     semantic_cmd.add_argument(
+        "--model", default=None,
+        help="with --setup: embedding model to use for this workspace, remembered in .link-semantic.json "
+             "(e.g. sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 for non-English memories)",
+    )
+    semantic_cmd.add_argument(
+        "--provider", choices=("fastembed", "model2vec"), default=None,
+        help="with --setup --model: which runtime loads the model (default: model2vec for minishlab/* models, else fastembed)",
+    )
+    semantic_cmd.add_argument(
+        "--no-rerank", action="store_true", dest="no_rerank",
+        help="with --setup --model: skip the English cross-encoder rerank tier for this workspace",
+    )
+    semantic_cmd.add_argument(
         "--nli", action="store_true",
         help="with --setup: also fetch the local contradiction model (~87 MB) that flags possible contradictions at write time",
     )
@@ -1100,6 +1113,7 @@ def dispatch_cli_command(args: Any, handlers: Mapping[str, CliHandler]) -> int:
     if command == "semantic":
         return handlers["semantic"](
             Path(args.target), setup=args.setup, rebuild=args.rebuild, json_output=args.json, nli=bool(args.nli),
+            model=args.model, provider=args.provider, no_rerank=bool(args.no_rerank),
         )
     if command == "profile":
         return handlers["profile"](Path(args.target), limit=args.limit, project=args.project, json_output=args.json)

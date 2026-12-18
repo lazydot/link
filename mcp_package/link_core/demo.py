@@ -30,6 +30,7 @@ raw/*
 .link-backups/
 .link-cache/
 .link-mcp-python
+.link-semantic.json
 
 # Local/editor noise
 .DS_Store
