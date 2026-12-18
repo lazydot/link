@@ -6,6 +6,20 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- **A workspace remembers its embedding model.** The model was chosen only
+  by `LINK_SEMANTIC_MODEL` / `LINK_SEMANTIC_PROVIDER`, so the CLI, session
+  hooks, the MCP server and any plugin each needed the variables exported,
+  and a process without them switched the index to the default model and
+  re-embedded it. `lnk semantic --setup --model <name>` (with optional
+  `--provider fastembed|model2vec` and `--no-rerank`) now stores the choice
+  in `.link-semantic.json` next to the workspace, after the model has
+  loaded, and every command, hook and server that opens the workspace uses
+  it. Environment variables still win, and `lnk semantic --json` shows
+  `model_source` (`workspace`, `env` or `default`). Useful for non-English
+  memories, e.g. `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`.
+
 ## [6.1.0] - 2026-12-07
 
 ### Added

@@ -67,6 +67,60 @@ SEMANTIC_SURFACE_ENV = "LINK_SEMANTIC_SURFACE"
 DEFAULT_FASTEMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
+# A workspace remembers which embedding model it was set up with, so every process that opens it (CLI, hooks, the MCP
+# server, a plugin) agrees without anyone exporting environment variables. Environment variables still win.
+SEMANTIC_CONFIG_NAME = ".link-semantic.json"
+_CONFIG_ENV_KEYS = {"provider": SEMANTIC_PROVIDER_ENV, "model": SEMANTIC_MODEL_ENV, "rerank": "LINK_RERANK"}
+_adopted_roots: set[str] = set()
+
+
+def semantic_config_path(root: Path) -> Path:
+    return Path(root).expanduser().resolve() / SEMANTIC_CONFIG_NAME
+
+
+def load_semantic_config(root: Path) -> dict[str, object]:
+    try:
+        payload = json.loads(semantic_config_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def save_semantic_config(root: Path, *, provider: str | None, model: str | None, rerank: bool | None = None) -> None:
+    payload: dict[str, object] = {}
+    if provider:
+        payload["provider"] = provider
+    if model:
+        payload["model"] = model
+    if rerank is not None:
+        payload["rerank"] = bool(rerank)
+    atomic_write_text(semantic_config_path(root), json.dumps(payload, indent=2) + "\n")
+
+
+def adopt_semantic_config(root: Path | None) -> None:
+    """Make the workspace's saved provider/model the default for this process; explicit env vars win."""
+    if root is None:
+        return
+    key = str(Path(root).expanduser().resolve())
+    if key in _adopted_roots:
+        return
+    _adopted_roots.add(key)
+    config = load_semantic_config(Path(key))
+    for field, env_name in _CONFIG_ENV_KEYS.items():
+        value = config.get(field)
+        if value is None or os.environ.get(env_name, "").strip():
+            continue
+        os.environ[env_name] = ("on" if value else "off") if field == "rerank" else str(value)
+
+
+def model_source(root: Path | None = None) -> str:
+    """Where the active model name comes from: env, the workspace file, or the built-in default."""
+    config = load_semantic_config(root) if root is not None else {}
+    if config.get("model") and os.environ.get(SEMANTIC_MODEL_ENV, "").strip() == str(config["model"]):
+        return "workspace"
+    return "env" if os.environ.get(SEMANTIC_MODEL_ENV, "").strip() else "default"
+
+
 def _provider_override() -> str:
     return os.environ.get(SEMANTIC_PROVIDER_ENV, "").strip().lower()
 
@@ -410,6 +464,7 @@ def refresh_memory_index(
     model_name: str | None = None,
 ) -> dict[str, object]:
     """Embed new or changed memories; prune deleted ones. Returns the index."""
+    adopt_semantic_config(root)
     model = model_name or semantic_model_key()
     path = semantic_index_path(root)
     index = _load_index(path)
@@ -498,6 +553,7 @@ def semantic_memory_scores(
     q = query.strip()
     if not q:
         return {}
+    adopt_semantic_config(root)
     try:
         active_embedder = embedder or load_embedder(allow_download=False)
         if active_embedder is None:
@@ -546,6 +602,7 @@ def build_semantic_status(
     externally_managed: bool = False,
 ) -> dict[str, object]:
     """Readiness report for the optional semantic recall layer."""
+    adopt_semantic_config(root)
     provider = semantic_provider()
     installed = provider is not None
     disabled = semantic_disabled()
@@ -612,6 +669,7 @@ def build_semantic_status(
         "tier": tier,
         "python": python_cmd,
         "model": semantic_model_name(),
+        "model_source": model_source(root),
         "model_available_offline": ready,
         "index_path": str(semantic_index_path(root)),
         "indexed_memories": index_items,

@@ -135,6 +135,7 @@ if sys.argv[1:2] == ["hook"] and not os.environ.get("LINK_HOOK_FULL_CLI"):
     if _fast_hook_exit is not None:
         sys.exit(_fast_hook_exit)
 
+from link_core import semantic as _core_semantic
 from link_core.memory import (
     classify_memory_segment as _core_classify_memory_segment,
     list_recipes as _core_list_recipes,
@@ -500,9 +501,10 @@ def _resolve_wiki_dir(target: Path) -> Path:
 
 def _resolve_link_root(target: Path) -> Path:
     target = target.expanduser().resolve()
-    if target.name == "wiki" and (target / "index.md").exists():
-        return target.parent
-    return target
+    root = target.parent if target.name == "wiki" and (target / "index.md").exists() else target
+    # Every command opens a workspace through here: pick up the embedding model it was set up with.
+    _core_semantic.adopt_semantic_config(root)
+    return root
 
 
 def _default_project(target: Path) -> str:
@@ -3431,6 +3433,7 @@ def _read_hook_stdin() -> dict[str, object]:
 
 def semantic(
     target: Path, setup: bool = False, rebuild: bool = False, json_output: bool = False, nli: bool = False,
+    model: str | None = None, provider: str | None = None, no_rerank: bool = False,
 ) -> int:
     """Show, set up, or rebuild the optional local semantic recall layer."""
     target = target.expanduser().resolve()
@@ -3438,6 +3441,21 @@ def semantic(
     wiki_dir = _resolve_wiki_dir(target)
     if not wiki_dir.exists():
         return _missing_wiki_error(wiki_dir)
+    chosen_model = (model or "").strip()
+    if (provider or no_rerank) and not chosen_model:
+        print("lnk semantic: --provider and --no-rerank go with --model", file=sys.stderr)
+        return 2
+    if chosen_model and not setup:
+        print("lnk semantic: --model needs --setup (it fetches the model and builds the index)", file=sys.stderr)
+        return 2
+    if chosen_model:
+        # Try the model for this run; it is written to the workspace only after it loaded.
+        os.environ[_core_semantic.SEMANTIC_MODEL_ENV] = chosen_model
+        os.environ[_core_semantic.SEMANTIC_PROVIDER_ENV] = provider or (
+            "model2vec" if chosen_model.startswith("minishlab/") else "fastembed"
+        )
+        if no_rerank:
+            os.environ["LINK_RERANK"] = "off"
     records = _memory_records(wiki_dir)
     # The index embeds every memory (archived included — they stay inert in
     # default recall but let --include-archived benefit from semantic
@@ -3494,6 +3512,13 @@ def semantic(
                     f"{mcp_python} -m link_mcp --semantic-setup --wiki {wiki_dir}"
                 )
         else:
+            if chosen_model:
+                _core_semantic.save_semantic_config(
+                    root,
+                    provider=os.environ[_core_semantic.SEMANTIC_PROVIDER_ENV],
+                    model=chosen_model,
+                    rerank=False if no_rerank else None,
+                )
             index = _core_refresh_semantic_index(root, records, embedder=embedder)
             items = index.get("items") if isinstance(index.get("items"), dict) else {}
             action_result = f"Indexed {len(items)} memories."
