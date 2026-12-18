@@ -113,12 +113,21 @@ def python_is_externally_managed(python_cmd: str | None = None) -> bool:
     Homebrew and Debian pythons ship an EXTERNALLY-MANAGED marker; any
     guidance telling those users to `pip install` directly is dead on
     arrival — point them at Link's managed venv instead.
+
+    A virtual environment is exempt (PEP 668): the marker sits in the *base*
+    interpreter's stdlib, which `sysconfig` still reports from inside a venv,
+    so a venv built from a Debian or Homebrew python (every `uv tool install`
+    and `pipx install` of Link) used to be reported as unmanageable even
+    though installing into it is exactly what the marker allows.
     """
     if python_cmd is None or python_cmd == sys.executable:
+        if sys.prefix != sys.base_prefix:
+            return False
         return (Path(sysconfig.get_path("stdlib")) / "EXTERNALLY-MANAGED").exists()
     code = (
-        "import sysconfig, pathlib; "
-        "print((pathlib.Path(sysconfig.get_path('stdlib')) / 'EXTERNALLY-MANAGED').exists())"
+        "import sys, sysconfig, pathlib; "
+        "print(sys.prefix == sys.base_prefix "
+        "and (pathlib.Path(sysconfig.get_path('stdlib')) / 'EXTERNALLY-MANAGED').exists())"
     )
     try:
         result = subprocess.run(

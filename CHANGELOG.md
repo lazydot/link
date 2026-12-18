@@ -6,6 +6,18 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
+### Fixed
+
+- **A venv built from a Debian or Homebrew python is no longer "externally
+  managed".** The PEP 668 marker lives in the base interpreter's stdlib, and
+  `sysconfig` reports that path from inside a venv too, so every
+  `uv tool install link-mcp` and `pipx install link-mcp` was treated as
+  unmanageable. `lnk semantic --setup` then provisioned a second venv
+  (`~/.link-mcp-venv`) that the plain `lnk` never used, so recall stayed
+  lexical-only with no hint why. A venv is exempt by the PEP, and Link now
+  says so. A uv tool environment has no pip, so the extras hint there is now
+  `uv pip install --python ... "link-mcp[semantic]"`.
+
 ## [6.1.0] - 2026-12-07
 
 ### Added
