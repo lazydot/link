@@ -54,6 +54,7 @@ Usage:
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -3430,6 +3431,13 @@ def _read_hook_stdin() -> dict[str, object]:
     return _core_read_hook_event(sys.stdin)
 
 
+def _extras_install_hint(requirement: str) -> str:
+    """How to add an extra to *this* interpreter. A uv tool environment has no pip, so `-m pip` would only fail."""
+    if importlib.util.find_spec("pip") is None and shutil.which("uv"):
+        return f'uv pip install --python "{sys.executable}" "{requirement}"'
+    return f'{sys.executable} -m pip install "{requirement}"'
+
+
 def semantic(
     target: Path, setup: bool = False, rebuild: bool = False, json_output: bool = False, nli: bool = False,
 ) -> int:
@@ -3481,7 +3489,7 @@ def semantic(
                 f"then rerun: ~/.link-mcp-venv/bin/python {ROOT / 'link.py'} semantic {root} --setup"
             )
         elif embedder is None:
-            install_hint = f'{sys.executable} -m pip install "link-mcp[semantic]"'
+            install_hint = _extras_install_hint("link-mcp[semantic]")
             action_error = (
                 f"Semantic provider unavailable for {sys.executable}. Install it first: {install_hint}"
                 if setup
