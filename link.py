@@ -135,6 +135,7 @@ if sys.argv[1:2] == ["hook"] and not os.environ.get("LINK_HOOK_FULL_CLI"):
     if _fast_hook_exit is not None:
         sys.exit(_fast_hook_exit)
 
+from link_core import lang as _core_lang
 from link_core.memory import (
     classify_memory_segment as _core_classify_memory_segment,
     list_recipes as _core_list_recipes,
@@ -3752,6 +3753,7 @@ def _hook_session_end(
     if (
         int(user_stats.get("kept_messages") or 0) < MIN_SESSION_USER_TURNS
         and not _STANDING_RULE_RE.search(user_notes)
+        and not _core_lang.standing_rule(user_notes)
     ):
         _trace(
             f"skipped: fewer than {MIN_SESSION_USER_TURNS} of your own messages and no standing rule "

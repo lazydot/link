@@ -13,6 +13,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+from . import lang as _lang
 from .project_scope import (
     _TOKEN_FOLD_PAIRS,
     _TOKEN_MARKS,
@@ -98,6 +99,9 @@ MEMORY_STOPWORDS = {
     "with",
     "work",
 }
+# Words of the other languages with a pack in lang.py (Polish ...), so recall and duplicate detection are not
+# decided by "nie", "jest", "na".
+MEMORY_STOPWORDS |= _lang.stopwords()
 NEGATION_TERMS = {
     "avoid",
     "disable",
@@ -4292,6 +4296,7 @@ _LEFTOVER_FIRST_PERSON_RE = re.compile(r"\b(?:I|I'm|I've|I'd|I'll|my|me|mine|mys
 def normalize_proposed_memory(text: str, memory_type: str) -> str:
     value = text.strip()
     value = re.sub(r"^please remember(?: that)?\s+", "", value, flags=re.IGNORECASE)
+    value = _lang.strip_lead_in(value)
     # Durability lead-ins earn the proposal but are noise in the stored
     # claim: "From now on I only push to develop" should live (and title)
     # as "I only push to develop".
@@ -4560,13 +4565,13 @@ def non_durable_reason(text: str) -> str | None:
     lower = text.strip().lower()
     if _LINK_LISTING_RE.search(text):
         return "echo of a Link memory listing"
-    if _REQUEST_TO_AGENT_RE.search(lower):
+    if _REQUEST_TO_AGENT_RE.search(lower) or _lang.matches("request_to_agent", lower):
         return "a request to the agent, not a preference"
-    if _INTENTION_RE.search(lower):
+    if _INTENTION_RE.search(lower) or _lang.matches("intention", lower):
         return "an intention for this conversation"
-    if _THROWAWAY_RE.search(lower):
+    if _THROWAWAY_RE.search(lower) or _lang.matches("throwaway", lower):
         return "a throwaway or hypothetical"
-    if _THIRD_PARTY_ABSOLUTE_RE.search(lower):
+    if _THIRD_PARTY_ABSOLUTE_RE.search(lower) or _lang.matches("third_party", lower):
         return "someone else's habit, not the user's rule"
     stative = _STATIVE_ABSOLUTE_RE.search(lower)
     if (
@@ -4575,18 +4580,36 @@ def non_durable_reason(text: str) -> str | None:
         and not re.search(r"\b(?:should|must|shall|will|would|can|may|to)\s+$", lower[:stative.start()])
     ):
         return "a description of behaviour, not a rule"
-    durable = _DURABILITY_RE.search(lower) or re.search(r"\b(?:always|never)\b", lower)
+    if _lang.stative_is_description(lower):
+        return "a description of behaviour, not a rule"
+    durable = (
+        _DURABILITY_RE.search(lower) or re.search(r"\b(?:always|never)\b", lower)
+        or _lang.matches("durability", lower) or _lang.matches("absolute", lower)
+    )
     if _TASK_GOAL_RE.search(lower) and not durable:
         return "a goal for this conversation"
-    if _TIME_BOUND_RE.search(lower):
+    if _TIME_BOUND_RE.search(lower) or _lang.matches("time_bound", lower):
         return "tied to today, not durable"
     # An imperative "do not" at the start of a sentence is almost always an
     # instruction for the work at hand ("Do not edit any files", "Do not
     # score the submission"). A standing rule says so: "from now on", "by
     # default", "every time", or is phrased with never/always.
-    if _TASK_IMPERATIVE_RE.search(lower) and not durable:
+    if (_TASK_IMPERATIVE_RE.search(lower) or _lang.matches("task_imperative", lower)) and not durable:
         return "an instruction for the current task"
     return None
+
+
+# The slot of each entry of `checks` in classify_memory_segment, in the same order: where lang.py's packs add cues.
+_CHECK_SLOTS = ("preference", "decision", "project", "fact", "standing")
+
+
+def _lang_cue(slot: str, candidate: str, explicit: bool) -> bool:
+    """The same cue as an English check, in the language of a pack (see lang.py)."""
+    if slot == "standing":
+        return _lang.matches("durability", candidate) or _lang.bare_absolute_counts(candidate, explicit=explicit)
+    if slot == "preference":
+        return _lang.matches("preference", candidate)
+    return _lang.matches(slot, candidate)
 
 
 def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str, object] | None:
@@ -4605,9 +4628,13 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
     lower = text.lower()
     if any(cue in lower for cue in ("maybe", "might", "not sure", "wondering", "considering", "could later")):
         return None
+    if _lang.matches("hedge", lower):
+        return None
     # Time-scoped observations ("does not affect us this quarter") expire on
     # their own; storing them as durable memory plants future staleness.
     if any(cue in lower for cue in ("this quarter", "this week", "this sprint", "this month")):
+        return None
+    if _lang.matches("time_scoped", lower):
         return None
 
     # Order matters: an explicit decision cue ("we decided") outranks the
@@ -4674,7 +4701,7 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
 
     for candidate in _preamble_trim_candidates(text):
         candidate_lower = candidate.lower()
-        for memory_type, scope, score, reason, patterns in checks:
+        for slot, (memory_type, scope, score, reason, patterns) in zip(_CHECK_SLOTS, checks):
             matched = False
             for pattern in patterns:
                 if not re.search(pattern, candidate_lower):
@@ -4688,6 +4715,8 @@ def classify_memory_segment(segment: str, *, explicit: bool = False) -> dict[str
                     continue
                 matched = True
                 break
+            if not matched:
+                matched = _lang_cue(slot, candidate, explicit)
             if matched:
                 memory = normalize_proposed_memory(candidate, memory_type)
                 return {

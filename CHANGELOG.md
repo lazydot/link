@@ -6,6 +6,22 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ## [Unreleased]
 
+### Added
+
+- **Session capture reads standing rules in Polish.** The cues that decide
+  what is worth proposing ("from now on", "we decided", "I prefer", and the
+  filters that drop questions, requests to the agent, one-off tasks, hedges
+  and someone else's habits) were English only, so "Od teraz zawsze piszemy
+  testy" was dropped as chat while the English sentence was proposed.
+  `link_core/lang.py` adds language packs: a pack only adds matches, so
+  English behaves exactly as before. Polish is the first pack. It reads
+  text typed with or without diacritics, strips lead-ins ("od teraz",
+  "zapamiętaj, że") from the stored claim, lets a short Polish session
+  propose when it states a rule, and adds Polish function words to the
+  stopwords that recall and duplicate detection ignore. A new language is a
+  dict of patterns in `lang.py` plus a test file like
+  `tests/test_language_packs_core.py`.
+
 ## [6.1.0] - 2026-12-07
 
 ### Added
