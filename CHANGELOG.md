@@ -35,6 +35,15 @@ Release sections use `MAJOR.MINOR.PATCH` versions that match `link-mcp` on PyPI 
 
 ### Fixed
 
+- **The quality-tier model no longer lives in the temp folder.** fastembed
+  keeps its models in the system temp directory by default, which a reboot
+  or a tmp cleaner empties. Recall loads the model offline-only, so a
+  quality-tier install silently fell back to lexical-only recall until
+  `lnk semantic --setup` was run again. Models now go to
+  `~/.cache/link/fastembed` (`$XDG_CACHE_HOME` respected, or
+  `FASTEMBED_CACHE_PATH`). Re-run `lnk semantic --setup` once to fetch the
+  model into the new place.
+
 - **A venv built from a Debian or Homebrew python is no longer "externally
   managed".** The PEP 668 marker lives in the base interpreter's stdlib, and
   `sysconfig` reports that path from inside a venv too, so every
